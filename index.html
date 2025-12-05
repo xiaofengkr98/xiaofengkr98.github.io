@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>ESP32 温湿度监控</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: linear-gradient(135deg, #f5f7fa 0%, #e4edf9 100%);
+      margin: 0;
+      padding: 20px;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    .container {
+      background: white;
+      border-radius: 16px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.1);
+      padding: 30px;
+      width: 90%;
+      max-width: 500px;
+      text-align: center;
+    }
+    h1 {
+      color: #2c3e50;
+      margin-top: 0;
+    }
+    .metric {
+      margin: 25px 0;
+    }
+    .label {
+      font-size: 1.1em;
+      color: #7f8c8d;
+      margin-bottom: 8px;
+    }
+    .value {
+      font-size: 2.8em;
+      font-weight: bold;
+      color: #3498db;
+      line-height: 1;
+    }
+    .status {
+      padding: 10px;
+      border-radius: 8px;
+      margin-top: 20px;
+      font-weight: 500;
+    }
+    .connected { background-color: #e8f5e9; color: #2e7d32; }
+    .connecting { background-color: #fff8e1; color: #ff8f00; }
+    .error { background-color: #ffebee; color: #c62828; }
+    .device-id {
+      font-size: 0.9em;
+      color: #95a5a6;
+      margin-top: 15px;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🌡️ ESP32 实时监控</h1>
+    
+    <div class="metric">
+      <div class="label">温度</div>
+      <div id="temperature" class="value">-- °C</div>
+    </div>
+    
+    <div class="metric">
+      <div class="label">湿度</div>
+      <div id="humidity" class="value">-- %</div>
+    </div>
+
+    <div id="status" class="status connecting">正在连接 EMQX Cloud...</div>
+    <div id="deviceId" class="device-id"></div>
+  </div>
+
+  <!-- MQTT.js 库（通过 CDN） -->
+  <script src="https://unpkg.com/mqtt@4.3.2/dist/mqtt.min.js"></script>
+
+  <script>
+    // ============ 配置区（请按你的信息修改）============
+    const EMQX_HOST = 'h63b12ea.ala.cn-hangzhou.emqxsl.cn';
+    const USERNAME = 'esp32';          // 你的 MQTT 用户名
+    const PASSWORD = '12345678';       // 你的 MQTT 密码
+    const TOPIC = 'sensor/dht';
+
+    // WebSocket 连接地址（EMQX Cloud Serverless 固定端口 8084）
+    const WS_URL = `wss://${EMQX_HOST}:8084/mqtt`;
+
+    // DOM 元素
+    const tempEl = document.getElementById('temperature');
+    const humiEl = document.getElementById('humidity');
+    const statusEl = document.getElementById('status');
+    const deviceIdEl = document.getElementById('deviceId');
+
+    // 创建 MQTT 客户端
+    const client = mqtt.connect(WS_URL, {
+      clientId: 'web_' + Math.random().toString(36).substr(2, 9),
+      username: USERNAME,
+      password: PASSWORD,
+      reconnectPeriod: 3000, // 3秒重连
+      connectTimeout: 5000,
+    });
+
+    // 连接成功
+    client.on('connect', () => {
+      console.log('✅ Connected to EMQX Cloud');
+      statusEl.textContent = '✅ 已连接，等待数据...';
+      statusEl.className = 'status connected';
+      client.subscribe(TOPIC, { qos: 0 });
+    });
+
+    // 收到消息
+    client.on('message', (topic, payload) => {
+      try {
+        const data = JSON.parse(payload.toString());
+        if (data.temperature !== undefined && data.humidity !== undefined) {
+          tempEl.textContent = data.temperature.toFixed(1) + ' °C';
+          humiEl.textContent = data.humidity.toFixed(1) + ' %';
+          if (data.device_id) {
+            deviceIdEl.textContent = `设备 ID: ${data.device_id}`;
+          }
+          statusEl.textContent = '🟢 数据更新于 ' + new Date().toLocaleTimeString();
+        }
+      } catch (e) {
+        console.error('❌ 消息解析失败:', e);
+      }
+    });
+
+    // 错误处理
+    client.on('error', (err) => {
+      console.error('MQTT Error:', err);
+      statusEl.textContent = '❌ 连接失败，请检查网络或配置';
+      statusEl.className = 'status error';
+    });
+
+    client.on('reconnect', () => {
+      statusEl.textContent = '🔄 正在重连...';
+      statusEl.className = 'status connecting';
+    });
+
+    client.on('close', () => {
+      if (!client.connected) {
+        statusEl.textContent = '⚠️ 连接已断开';
+        statusEl.className = 'status error';
+      }
+    });
+  </script>
+</body>
+</html>
